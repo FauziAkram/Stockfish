@@ -51,6 +51,9 @@
 #include "ucioption.h"
 
 namespace Stockfish {
+int xx1=903, xx2=903, xx3=1168, xx4=1168, xx5=922, xx6=922;
+TUNE(SetRange(0, 5000), xx1,xx2,xx3,xx4,xx5,xx6);
+
 
 inline int lmr_divisor(int depth) {
     int d = std::min(depth, 16);
@@ -154,7 +157,8 @@ void update_all_stats(const Position& pos,
                       SearchedList&   quietsSearched,
                       SearchedList&   capturesSearched,
                       Depth           depth,
-                      Move            ttMove);
+                      Move            ttMove,
+                      bool            allNode);
 
 // Detect shuffling moves in order to limit search explosions. This code was
 // added in #6447 as non-regression, and so its parameters should not be tuned.
@@ -1599,7 +1603,7 @@ moves_loop:  // When in check, search starts here
     else if (bestMove)
     {
         update_all_stats(pos, ss, *this, bestMove, prevSq, quietsSearched, capturesSearched,
-                         depth + (!ss->inCheck && ss->staticEval <= bestValue), ttData.move);
+                         depth + (!ss->inCheck && ss->staticEval <= bestValue), ttData.move, allNode);
         if (!PvNode)
             ttMoveHistory << (bestMove == ttData.move ? 948 : -786);
     }
@@ -1989,7 +1993,8 @@ void update_all_stats(const Position& pos,
                       SearchedList&   quietsSearched,
                       SearchedList&   capturesSearched,
                       Depth           depth,
-                      Move            ttMove) {
+                      Move            ttMove,
+                      bool            allNode) {
 
     CapturePieceToHistory& captureHistory = workerThread.captureHistory;
     Piece                  movedPiece     = pos.moved_piece(bestMove);
@@ -2006,13 +2011,13 @@ void update_all_stats(const Position& pos,
 
     if (!pos.capture_stage(bestMove))
     {
-        update_quiet_histories(pos, ss, workerThread, bestMove, bonus * 903 / 1024);
+        update_quiet_histories(pos, ss, workerThread, bestMove, bonus * (allNode? xx1: xx2) / 1024);
 
         // Decrease stats for all non-best quiet moves
-        int actualMalus = malus * 1168 / 1024;
+        int actualMalus = malus * (allNode? xx3: xx4) / 1024;
         for (Move move : quietsSearched)
         {
-            actualMalus = actualMalus * 922 / 1024;
+            actualMalus = actualMalus * (allNode? xx5: xx6) / 1024;
             update_quiet_histories(pos, ss, workerThread, move, -actualMalus);
         }
     }
