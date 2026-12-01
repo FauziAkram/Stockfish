@@ -2000,20 +2000,17 @@ void update_all_stats(const Position& pos,
     const Bitboard         threats        = pos.threats_by(ALL_PIECES);
     PieceType              capturedPiece;
 
-    int bonus = std::min(133 * depth - 85, 1379) + 378 * (bestMove == ttMove)
-              + 38 * (ss - 1)->statScore / 1024;
-    int malus = std::min(968 * depth - 235, 2244);
-
-    // Important: don't remove the cast to a 64-bit number else the multiplication
-    // can overflow on 32-bit platforms which would change the bench signature
-    bonus += int(bonus * u64(quietsSearched.size() + capturesSearched.size()) / 256);
-
     if (!pos.capture_stage(bestMove))
     {
-        update_quiet_histories(pos, ss, workerThread, bestMove, bonus * 903 / 1024);
+        // 1. Bonus for the best quiet move
+        int quietBonus = std::min(133 * depth - 85, 1379) + 378 * (bestMove == ttMove)
+                       + 38 * (ss - 1)->statScore / 1024;
+        quietBonus += int(quietBonus * u64(quietsSearched.size() + capturesSearched.size()) / 256);
+        update_quiet_histories(pos, ss, workerThread, bestMove, quietBonus * 903 / 1024);
 
-        // Decrease stats for all non-best quiet moves
-        int actualMalus = malus * 1168 / 1024;
+        // 2. Malus for non-best quiet moves searched
+        int quietMalus  = std::min(968 * depth - 235, 2244);
+        int actualMalus = quietMalus * 1168 / 1024;
         for (Move move : quietsSearched)
         {
             actualMalus = actualMalus * 922 / 1024;
@@ -2022,25 +2019,36 @@ void update_all_stats(const Position& pos,
     }
     else
     {
-        // Increase stats for the best move in case it was a capture move
+        // 3. Bonus for the best capture move
+        int captureBonus = std::min(133 * depth - 85, 1379) + 378 * (bestMove == ttMove)
+                         + 38 * (ss - 1)->statScore / 1024;
+        // Important: don't remove the cast to a 64-bit number else the multiplication
+        // can overflow on 32-bit platforms which would change the bench signature
+        captureBonus += int(captureBonus * u64(quietsSearched.size() + capturesSearched.size()) / 256);
+
         capturedPiece = type_of(pos.piece_on(bestMove.to_sq()));
         captureHistory[movedPiece][bestMove.to_sq()][bool(threats & bestMove.to_sq())]
                       [capturedPiece]
-          << bonus * 1423 / 1024;
+          << captureBonus * 1423 / 1024;
     }
 
     // Extra penalty for a quiet early move that was not a TT move in
     // previous ply when it gets refuted.
     if ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit && !pos.captured_piece())
-        update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -malus * 704 / 1024);
+    {
+        // 4. Malus for refuted quiet move in the previous ply
+        int refutationMalus = std::min(968 * depth - 235, 2244);
+        update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -refutationMalus * 704 / 1024);
+    }
 
-    // Decrease stats for all non-best capture moves
+    // 5. Malus for non-best capture moves searched
+    int captureMalus = std::min(968 * depth - 235, 2244);
     for (const Move move : capturesSearched)
     {
         movedPiece    = pos.moved_piece(move);
         capturedPiece = type_of(pos.piece_on(move.to_sq()));
         captureHistory[movedPiece][move.to_sq()][bool(threats & move.to_sq())][capturedPiece]
-          << -malus * 1380 / 1024;
+          << -captureMalus * 1380 / 1024;
     }
 }
 
