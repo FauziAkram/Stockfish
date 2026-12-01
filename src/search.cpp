@@ -51,6 +51,8 @@
 #include "ucioption.h"
 
 namespace Stockfish {
+int xx1=133,xx2=85,xx3=1379,xx4=378,xx5=38,xx6=903,xx7=968,xx8=235,xx9=2244,xx10=1168,xx11=922,xx12=133,xx13=85,xx14=1379,xx15=378,xx16=38,xx17=1423,xx18=968,xx19=235,xx20=2244,xx21=704,xx22=968,xx23=235,xx24=2244,xx25=1380;
+TUNE(xx1,xx2,xx3,xx4,xx5,xx6,xx7,xx8,xx9,xx10,xx11,xx12,xx13,xx14,xx15,xx16,xx17,xx18,xx19,xx20,xx21,xx22,xx23,xx24,xx25);
 
 inline int lmr_divisor(int depth) {
     int d = std::min(depth, 16);
@@ -2003,25 +2005,25 @@ void update_all_stats(const Position& pos,
     if (!pos.capture_stage(bestMove))
     {
         // 1. Bonus for the best quiet move
-        int quietBonus = std::min(133 * depth - 85, 1379) + 378 * (bestMove == ttMove)
-                       + 38 * (ss - 1)->statScore / 1024;
+        int quietBonus = std::min(xx1 * depth - xx2, xx3) + xx4 * (bestMove == ttMove)
+                       + xx5 * (ss - 1)->statScore / 1024;
         quietBonus += int(quietBonus * u64(quietsSearched.size() + capturesSearched.size()) / 256);
-        update_quiet_histories(pos, ss, workerThread, bestMove, quietBonus * 903 / 1024);
+        update_quiet_histories(pos, ss, workerThread, bestMove, quietBonus * xx6 / 1024);
 
         // 2. Malus for non-best quiet moves searched
-        int quietMalus  = std::min(968 * depth - 235, 2244);
-        int actualMalus = quietMalus * 1168 / 1024;
+        int quietMalus  = std::min(xx7 * depth - xx8, xx9);
+        int actualMalus = quietMalus * xx10 / 1024;
         for (Move move : quietsSearched)
         {
-            actualMalus = actualMalus * 922 / 1024;
+            actualMalus = actualMalus * xx11 / 1024;
             update_quiet_histories(pos, ss, workerThread, move, -actualMalus);
         }
     }
     else
     {
         // 3. Bonus for the best capture move
-        int captureBonus = std::min(133 * depth - 85, 1379) + 378 * (bestMove == ttMove)
-                         + 38 * (ss - 1)->statScore / 1024;
+        int captureBonus = std::min(xx12 * depth - xx13, xx14) + xx15 * (bestMove == ttMove)
+                         + xx16 * (ss - 1)->statScore / 1024;
         // Important: don't remove the cast to a 64-bit number else the multiplication
         // can overflow on 32-bit platforms which would change the bench signature
         captureBonus += int(captureBonus * u64(quietsSearched.size() + capturesSearched.size()) / 256);
@@ -2029,7 +2031,7 @@ void update_all_stats(const Position& pos,
         capturedPiece = type_of(pos.piece_on(bestMove.to_sq()));
         captureHistory[movedPiece][bestMove.to_sq()][bool(threats & bestMove.to_sq())]
                       [capturedPiece]
-          << captureBonus * 1423 / 1024;
+          << captureBonus * xx17 / 1024;
     }
 
     // Extra penalty for a quiet early move that was not a TT move in
@@ -2037,18 +2039,18 @@ void update_all_stats(const Position& pos,
     if ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit && !pos.captured_piece())
     {
         // 4. Malus for refuted quiet move in the previous ply
-        int refutationMalus = std::min(968 * depth - 235, 2244);
-        update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -refutationMalus * 704 / 1024);
+        int refutationMalus = std::min(xx18 * depth - xx19, xx20);
+        update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -refutationMalus * xx21 / 1024);
     }
 
     // 5. Malus for non-best capture moves searched
-    int captureMalus = std::min(968 * depth - 235, 2244);
+    int captureMalus = std::min(xx22 * depth - xx23, xx24);
     for (const Move move : capturesSearched)
     {
         movedPiece    = pos.moved_piece(move);
         capturedPiece = type_of(pos.piece_on(move.to_sq()));
         captureHistory[movedPiece][move.to_sq()][bool(threats & move.to_sq())][capturedPiece]
-          << -captureMalus * 1380 / 1024;
+          << -captureMalus * xx25 / 1024;
     }
 }
 
