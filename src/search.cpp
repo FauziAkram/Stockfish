@@ -2021,12 +2021,12 @@ void update_all_stats(const Position& pos,
     // can overflow on 32-bit platforms which would change the bench signature
     bonus += int(bonus * u64(quietsSearched.size() + capturesSearched.size()) / 256);
 
-    if (!pos.capture_stage(bestMove))
+    if (!pos.capture_stage(bestMove) && !allNode)
     {
         update_quiet_histories(pos, ss, workerThread, bestMove, bonus * 903 / 1024);
 
         // Decrease stats for all non-best quiet moves
-        int actualMalus = malus * !allNode * 1168 / 1024;
+        int actualMalus = malus * 1168 / 1024;
         for (Move move : quietsSearched)
         {
             actualMalus = actualMalus * 922 / 1024;
