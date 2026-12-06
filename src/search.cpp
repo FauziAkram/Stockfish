@@ -2026,7 +2026,7 @@ void update_all_stats(const Position& pos,
         update_quiet_histories(pos, ss, workerThread, bestMove, bonus * 903 / 1024);
 
         // Decrease stats for all non-best quiet moves
-        int actualMalus = malus * (allNode? 512: 1168) / 1024;
+        int actualMalus = malus * !allNode * 1168 / 1024;
         for (Move move : quietsSearched)
         {
             actualMalus = actualMalus * 922 / 1024;
