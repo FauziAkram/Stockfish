@@ -19,6 +19,7 @@
 #include "movepick.h"
 
 #include <cassert>
+#include <cstdlib>
 #include <cstring>  // IWYU pragma: keep
 #include <limits>
 
@@ -202,6 +203,8 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
         }
 }
 
+constexpr int goodQuietThreshold = -14000;
+
 }  // namespace
 
 
@@ -231,7 +234,19 @@ MovePicker::MovePicker(const Position&              p,
 
     first_stage = pos.checkers() ? EVASION : depth > 0 ? GOOD_CAPTURE : QSEARCH;
 
-    stage = ttm && pos.legal(ttm) ? TT : INIT_FIRST_STAGE;
+    dbg_hit_on(first_stage == GOOD_CAPTURE, 0);
+    dbg_hit_on(first_stage == QSEARCH, 1);
+    dbg_hit_on(first_stage == EVASION, 2);
+
+    const bool hasTT   = bool(ttm);
+    const bool ttLegal = hasTT && pos.legal(ttm);
+    dbg_hit_on(hasTT, 3);
+    if (hasTT)
+        dbg_hit_on(ttLegal, 4);
+    if (first_stage == QSEARCH && ttLegal)
+        dbg_hit_on(!pos.capture_stage(ttm), 5);
+
+    stage = ttLegal ? TT : INIT_FIRST_STAGE;
 }
 
 // MovePicker constructor for ProbCut: we generate captures with Static Exchange
@@ -245,7 +260,11 @@ MovePicker::MovePicker(const Position& p, Move ttm, int th, const CapturePieceTo
     assert(!pos.checkers());
 
     first_stage = PROBCUT;
-    stage       = ttm && pos.capture_stage(ttm) && pos.legal(ttm) ? TT : INIT_FIRST_STAGE;
+    const bool ttCapLegal = ttm && pos.capture_stage(ttm) && pos.legal(ttm);
+    dbg_hit_on(ttCapLegal, 6);
+    dbg_mean_of(threshold, 22);
+    dbg_extremes_of(threshold, 22);
+    stage = ttCapLegal ? TT : INIT_FIRST_STAGE;
 }
 
 // Assigns a numerical value to each move in a list, used for sorting.
@@ -297,45 +316,174 @@ ExtMove* MovePicker::generate_and_score() {
         const Piece     capturedPiece = pos.piece_on(to);
 
         if constexpr (Type == CAPTURES)
-            m.value =
-              capture_entry(*captureHistory, pos, move, threats) + 7 * PieceValue[capturedPiece];
+        {
+            const int capHist = capture_entry(*captureHistory, pos, move, threats);
+            const int capVal  = 7 * PieceValue[capturedPiece];
+            const int capHistOther =
+              (*captureHistory)[pc][to][!bool(threats & to)][type_of(capturedPiece)];
+            const int capHistDiff = std::abs(capHist - capHistOther);
+            m.value               = capHist + capVal;
+
+            dbg_hit_on(bool(threats & to), 22);
+            dbg_hit_on(capturedPiece == NO_PIECE, 23);
+            dbg_mean_of(capHist, 1);
+            dbg_stdev_of(capHist, 1);
+            dbg_extremes_of(capHist, 1);
+            dbg_mean_of(capVal, 2);
+            dbg_stdev_of(capVal, 2);
+            dbg_extremes_of(capVal, 2);
+            dbg_mean_of(m.value, 3);
+            dbg_stdev_of(m.value, 3);
+            dbg_extremes_of(m.value, 3);
+            dbg_mean_of(capHistDiff, 25);
+            dbg_extremes_of(capHistDiff, 25);
+            dbg_correl_of(capVal, capHist, 10);
+        }
 
         else if constexpr (Type == QUIETS)
         {
             // Use a local accumulator to eliminate redundant stores to m.value
 
             // histories
-            int value = 2 * (*mainHist)[m.raw()];
-            value += 2 * (*pawnHist)[pc][to];
-            value += (*ch0)[pc][to];
-            value += (*ch1)[pc][to];
-            value += (*ch2)[pc][to];
-            value += (*ch3)[pc][to];
-            value += (*ch5)[pc][to];
+            const int mainScore = 2 * (*mainHist)[m.raw()];
+            const int pawnScore = 2 * (*pawnHist)[pc][to];
+            const int ch0Score  = (*ch0)[pc][to];
+            const int ch1Score  = (*ch1)[pc][to];
+            const int ch2Score  = (*ch2)[pc][to];
+            const int ch3Score  = (*ch3)[pc][to];
+            const int ch5Score  = (*ch5)[pc][to];
 
             // penalty for moving to a square threatened by a lesser piece
             // or bonus for escaping an attack by a lesser piece.
-            int v = 20 * (bool(threatByLesser[pt] & from) - bool(threatByLesser[pt] & to));
-            value += PieceValue[pt] * v;
+            const bool escThreat   = bool(threatByLesser[pt] & from);
+            const bool dstThreat   = bool(threatByLesser[pt] & to);
+            const int  v           = 20 * (escThreat - dstThreat);
+            const int  threatScore = PieceValue[pt] * v;
 
-            if (lph)
-                value += 8 * (*lph)[m.raw()] / (1 + ply);
+            const int lphScore = lph ? 8 * (*lph)[m.raw()] / (1 + ply) : 0;
 
             // bonus for checks
-            if ((pos.check_squares(pt) & to) && pos.see_ge(m, -75))
-                value += 16384;
+            const bool isDirectCheck = bool(pos.check_squares(pt) & to);
+            const bool isGoodCheck   = isDirectCheck && pos.see_ge(m, -75);
+            const int  chkScore      = isGoodCheck ? 16384 : 0;
+
+            const int value = mainScore + pawnScore + ch0Score + ch1Score + ch2Score + ch3Score
+                            + ch5Score + threatScore + lphScore + chkScore;
 
             m.value = value;
+
+            dbg_hit_on(ch5Score != -553, 14);
+            dbg_hit_on(bool(lph), 24);
+            dbg_hit_on(escThreat, 25);
+            dbg_hit_on(dstThreat, 26);
+            dbg_hit_on(isDirectCheck, 27);
+            if (isDirectCheck)
+            {
+                dbg_hit_on(isGoodCheck, 28);
+                dbg_hit_on(pos.see_ge(m, 0), 29);
+            }
+            dbg_hit_on((value > goodQuietThreshold) != ((value - threatScore) > goodQuietThreshold),
+                       30);
+
+            dbg_mean_of(mainScore, 6);
+            dbg_stdev_of(mainScore, 6);
+            dbg_extremes_of(mainScore, 6);
+            dbg_mean_of(pawnScore, 7);
+            dbg_stdev_of(pawnScore, 7);
+            dbg_extremes_of(pawnScore, 7);
+            dbg_mean_of(ch0Score, 8);
+            dbg_stdev_of(ch0Score, 8);
+            dbg_extremes_of(ch0Score, 8);
+            dbg_mean_of(ch1Score, 9);
+            dbg_stdev_of(ch1Score, 9);
+            dbg_extremes_of(ch1Score, 9);
+            dbg_mean_of(ch2Score, 10);
+            dbg_stdev_of(ch2Score, 10);
+            dbg_extremes_of(ch2Score, 10);
+            dbg_mean_of(ch3Score, 11);
+            dbg_stdev_of(ch3Score, 11);
+            dbg_extremes_of(ch3Score, 11);
+            dbg_mean_of(ch5Score, 12);
+            dbg_stdev_of(ch5Score, 12);
+            dbg_extremes_of(ch5Score, 12);
+            dbg_mean_of(threatScore, 13);
+            dbg_stdev_of(threatScore, 13);
+            dbg_extremes_of(threatScore, 13);
+            if (lph)
+            {
+                dbg_mean_of(lphScore, 14);
+                dbg_stdev_of(lphScore, 14);
+                dbg_extremes_of(lphScore, 14);
+                dbg_correl_of(value - lphScore, lphScore, 8);
+            }
+            dbg_mean_of(value, 15);
+            dbg_stdev_of(value, 15);
+            dbg_extremes_of(value, 15);
+
+            dbg_correl_of(value - ch0Score, ch0Score, 0);
+            dbg_correl_of(value - ch1Score, ch1Score, 1);
+            dbg_correl_of(value - ch2Score, ch2Score, 2);
+            dbg_correl_of(value - ch3Score, ch3Score, 3);
+            dbg_correl_of(value - ch5Score, ch5Score, 4);
+            dbg_correl_of(value - mainScore, mainScore, 5);
+            dbg_correl_of(value - pawnScore, pawnScore, 6);
+            dbg_correl_of(value - threatScore, threatScore, 7);
+            dbg_correl_of(value - chkScore, chkScore, 9);
         }
 
         else  // Type == EVASIONS
         {
-            if (pos.capture_stage(m))
+            const bool isCapStage = pos.capture_stage(m);
+            dbg_hit_on(isCapStage, 31);
+            if (isCapStage)
                 m.value = PieceValue[capturedPiece] + (1 << 28);
             else
-                m.value = (*mainHist)[m.raw()] + (*ch0)[pc][to];
+            {
+                const int mh = (*mainHist)[m.raw()];
+                const int c0 = (*ch0)[pc][to];
+                m.value      = mh + c0;
+
+                dbg_mean_of(mh, 20);
+                dbg_stdev_of(mh, 20);
+                dbg_extremes_of(mh, 20);
+                dbg_mean_of(c0, 21);
+                dbg_stdev_of(c0, 21);
+                dbg_extremes_of(c0, 21);
+                dbg_correl_of(mh, c0, 11);
+            }
         }
     }
+
+    const isize count = it - cur;
+    if constexpr (Type == CAPTURES)
+    {
+        if (first_stage == GOOD_CAPTURE)
+        {
+            dbg_mean_of(count, 0);
+            dbg_extremes_of(count, 0);
+        }
+        else if (first_stage == QSEARCH)
+        {
+            dbg_mean_of(count, 23);
+            dbg_extremes_of(count, 23);
+        }
+        else  // PROBCUT
+        {
+            dbg_mean_of(count, 24);
+            dbg_extremes_of(count, 24);
+        }
+    }
+    else if constexpr (Type == QUIETS)
+    {
+        dbg_mean_of(count, 5);
+        dbg_extremes_of(count, 5);
+    }
+    else  // Type == EVASIONS
+    {
+        dbg_mean_of(count, 19);
+        dbg_extremes_of(count, 19);
+    }
+
     return it;
 }
 
@@ -356,16 +504,18 @@ Move MovePicker::select(Pred filter) {
 // picking the move with the highest score from a list of generated moves.
 Move MovePicker::next_move() {
 
-    constexpr int goodQuietThreshold = -14000;
 dispatch:
     switch (stage)
     {
 
     case TT :
+        if (first_stage == PROBCUT)
+            dbg_hit_on(pos.see_ge(ttMove, threshold), 7);
         stage = INIT_FIRST_STAGE;
         return ttMove;
 
     case INIT_FIRST_STAGE :
+        dbg_hit_on(true, 8);
         cur = endBadMoves = moves;
 
         if (first_stage == EVASION)
@@ -380,7 +530,17 @@ dispatch:
 
     case GOOD_CAPTURE :
         if (Move move = select([&]() {
-                if (pos.see_ge(*cur, -cur->value / 18))
+                const int  margin    = -cur->value / 18;
+                const bool seeMargin = pos.see_ge(*cur, margin);
+                const bool seeZero   = pos.see_ge(*cur, 0);
+                dbg_mean_of(margin, 4);
+                dbg_stdev_of(margin, 4);
+                dbg_extremes_of(margin, 4);
+                dbg_hit_on(seeMargin, 9);
+                dbg_hit_on(seeZero, 10);
+                dbg_hit_on(seeMargin && !seeZero, 11);
+                dbg_hit_on(!seeMargin && seeZero, 12);
+                if (seeMargin)
                     return true;
                 *endBadMoves++ = *cur;
                 return false;
@@ -388,12 +548,15 @@ dispatch:
             return move;
 
         endBadCaptures = endBadMoves;
+        dbg_hit_on(!skipQuiets, 13);
 
         if (!skipQuiets)
         {
             // initialize quiet moves
             cur    = endBadMoves;
             endCur = generate_and_score<QUIETS>();
+            dbg_mean_of(depth, 16);
+            dbg_extremes_of(depth, 16);
 
             partial_insertion_sort(cur, endCur, -3560 * depth);
 
@@ -402,7 +565,13 @@ dispatch:
 
         case GOOD_QUIET :
             if (Move move = select([&]() {
-                    if (cur->value > goodQuietThreshold)
+                    const bool isGood = cur->value > goodQuietThreshold;
+                    dbg_hit_on(isGood, 15);
+                    if (depth <= 3)
+                        dbg_hit_on(isGood && cur->value < -3560 * depth, 16);
+                    else
+                        dbg_hit_on(cur->value >= -3560 * depth && !isGood, 17);
+                    if (isGood)
                         return true;
                     *endBadMoves++ = *cur;
                     return false;
@@ -413,6 +582,11 @@ dispatch:
         // Prepare the pointers to loop over the bad captures
         cur    = moves;
         endCur = endBadMoves;
+        dbg_hit_on(endBadMoves > moves, 18);
+        dbg_mean_of(endBadCaptures - moves, 17);
+        dbg_extremes_of(endBadCaptures - moves, 17);
+        dbg_mean_of(endBadMoves - endBadCaptures, 18);
+        dbg_extremes_of(endBadMoves - endBadCaptures, 18);
 
         stage = BAD_MOVES;
         [[fallthrough]];
@@ -420,10 +594,19 @@ dispatch:
     case BAD_MOVES :
     case QSEARCH :
     case EVASION :
-        return select([]() { return true; });
+    {
+        Move m = select([]() { return true; });
+        if (stage == BAD_MOVES && m != Move::none())
+            dbg_hit_on((cur - 1) >= endBadCaptures, 19);
+        return m;
+    }
 
     case PROBCUT :
-        return select([&]() { return pos.see_ge(*cur, threshold); });
+        return select([&]() {
+            const bool pass = pos.see_ge(*cur, threshold);
+            dbg_hit_on(pass, 21);
+            return pass;
+        });
 
     default :
         assert(false);
@@ -432,6 +615,8 @@ dispatch:
 }
 
 void MovePicker::skip_quiet_moves() {
+    if (!skipQuiets)
+        dbg_hit_on(stage == GOOD_QUIET || stage == BAD_MOVES, 20);
     skipQuiets = true;
     if (stage == BAD_MOVES || stage == GOOD_QUIET)
         endCur = endBadMoves = endBadCaptures;  // discards current-stage and bad quiet moves
