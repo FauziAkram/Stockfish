@@ -214,20 +214,16 @@ MovePicker::MovePicker(const Position&              p,
                        Move                         ttm,
                        Depth                        d,
                        const ButterflyHistory*      mh,
-                       const LowPlyHistory*         lph,
                        const CapturePieceToHistory* cph,
                        const PieceToHistory**       ch,
-                       const SharedHistories*       sh,
-                       int                          pl) :
+                       const SharedHistories*       sh) :
     pos(p),
     mainHistory(mh),
-    lowPlyHistory(lph),
     captureHistory(cph),
     continuationHistory(ch),
     sharedHistory(sh),
     ttMove(ttm),
-    depth(d),
-    ply(pl) {
+    depth(d) {
 
     first_stage = pos.checkers() ? EVASION : depth > 0 ? GOOD_CAPTURE : QSEARCH;
 
@@ -281,8 +277,6 @@ ExtMove* MovePicker::generate_and_score() {
     const auto* ch2      = Type == QUIETS ? continuationHistory[2] : nullptr;
     const auto* ch3      = Type == QUIETS ? continuationHistory[3] : nullptr;
     const auto* ch5      = Type == QUIETS ? continuationHistory[5] : nullptr;
-    const auto* lph =
-      Type == QUIETS && ply < LOW_PLY_HISTORY_SIZE ? &(*lowPlyHistory)[ply] : nullptr;
 
     ExtMove* it = cur;
     for (const Move move : ml)
@@ -317,9 +311,6 @@ ExtMove* MovePicker::generate_and_score() {
             // or bonus for escaping an attack by a lesser piece.
             int v = 20 * (bool(threatByLesser[pt] & from) - bool(threatByLesser[pt] & to));
             value += PieceValue[pt] * v;
-
-            if (lph)
-                value += 8 * (*lph)[m.raw()] / (1 + ply);
 
             // bonus for checks
             if ((pos.check_squares(pt) & to) && pos.see_ge(m, -75))
