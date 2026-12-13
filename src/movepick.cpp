@@ -202,6 +202,8 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
         }
 }
 
+constexpr int goodQuietThreshold = -14000;
+
 }  // namespace
 
 
@@ -355,8 +357,6 @@ Move MovePicker::select(Pred filter) {
 // new legal move on every call until there are no more moves left,
 // picking the move with the highest score from a list of generated moves.
 Move MovePicker::next_move() {
-
-    constexpr int goodQuietThreshold = -14000;
 dispatch:
     switch (stage)
     {
@@ -395,7 +395,7 @@ dispatch:
             cur    = endBadMoves;
             endCur = generate_and_score<QUIETS>();
 
-            partial_insertion_sort(cur, endCur, -3560 * depth);
+            partial_insertion_sort(cur, endCur, goodQuietThreshold);
 
             stage = GOOD_QUIET;
             [[fallthrough]];
