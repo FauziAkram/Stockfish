@@ -280,7 +280,6 @@ ExtMove* MovePicker::generate_and_score() {
     const auto* ch1      = Type == QUIETS ? continuationHistory[1] : nullptr;
     const auto* ch2      = Type == QUIETS ? continuationHistory[2] : nullptr;
     const auto* ch3      = Type == QUIETS ? continuationHistory[3] : nullptr;
-    const auto* ch5      = Type == QUIETS ? continuationHistory[5] : nullptr;
     const auto* lph =
       Type == QUIETS && ply < LOW_PLY_HISTORY_SIZE ? &(*lowPlyHistory)[ply] : nullptr;
 
@@ -311,7 +310,6 @@ ExtMove* MovePicker::generate_and_score() {
             value += (*ch1)[pc][to];
             value += (*ch2)[pc][to];
             value += (*ch3)[pc][to];
-            value += (*ch5)[pc][to];
 
             // penalty for moving to a square threatened by a lesser piece
             // or bonus for escaping an attack by a lesser piece.
