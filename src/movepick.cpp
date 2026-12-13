@@ -278,7 +278,6 @@ ExtMove* MovePicker::generate_and_score() {
     const auto* pawnHist = Type == QUIETS ? &sharedHistory->pawn_entry(pos) : nullptr;
     const auto* ch0      = Type != CAPTURES ? continuationHistory[0] : nullptr;
     const auto* ch1      = Type == QUIETS ? continuationHistory[1] : nullptr;
-    const auto* ch2      = Type == QUIETS ? continuationHistory[2] : nullptr;
     const auto* ch3      = Type == QUIETS ? continuationHistory[3] : nullptr;
     const auto* ch5      = Type == QUIETS ? continuationHistory[5] : nullptr;
     const auto* lph =
@@ -309,7 +308,6 @@ ExtMove* MovePicker::generate_and_score() {
             value += 2 * (*pawnHist)[pc][to];
             value += (*ch0)[pc][to];
             value += (*ch1)[pc][to];
-            value += (*ch2)[pc][to];
             value += (*ch3)[pc][to];
             value += (*ch5)[pc][to];
 
