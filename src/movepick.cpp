@@ -33,8 +33,8 @@ enum Stages : i8 {
     INIT_FIRST_STAGE,
 
     GOOD_CAPTURE,
-    GOOD_QUIET,
-    BAD_MOVES,
+    QUIET,
+    BAD_CAPTURE,
 
     QSEARCH,
 
@@ -356,7 +356,6 @@ Move MovePicker::select(Pred filter) {
 // picking the move with the highest score from a list of generated moves.
 Move MovePicker::next_move() {
 
-    constexpr int goodQuietThreshold = -14000;
 dispatch:
     switch (stage)
     {
@@ -387,8 +386,6 @@ dispatch:
             }))
             return move;
 
-        endBadCaptures = endBadMoves;
-
         if (!skipQuiets)
         {
             // initialize quiet moves
@@ -397,16 +394,11 @@ dispatch:
 
             partial_insertion_sort(cur, endCur, -3560 * depth);
 
-            stage = GOOD_QUIET;
+            stage = QUIET;
             [[fallthrough]];
 
-        case GOOD_QUIET :
-            if (Move move = select([&]() {
-                    if (cur->value > goodQuietThreshold)
-                        return true;
-                    *endBadMoves++ = *cur;
-                    return false;
-                }))
+        case QUIET :
+            if (Move move = select([]() { return true; }))
                 return move;
         }
 
@@ -414,10 +406,10 @@ dispatch:
         cur    = moves;
         endCur = endBadMoves;
 
-        stage = BAD_MOVES;
+        stage = BAD_CAPTURE;
         [[fallthrough]];
 
-    case BAD_MOVES :
+    case BAD_CAPTURE :
     case QSEARCH :
     case EVASION :
         return select([]() { return true; });
@@ -433,8 +425,8 @@ dispatch:
 
 void MovePicker::skip_quiet_moves() {
     skipQuiets = true;
-    if (stage == BAD_MOVES || stage == GOOD_QUIET)
-        endCur = endBadMoves = endBadCaptures;  // discards current-stage and bad quiet moves
+    if (stage == QUIET)
+        endCur = cur;  // discards remaining quiet moves
 }
 
 }  // namespace Stockfish
