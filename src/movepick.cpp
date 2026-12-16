@@ -380,7 +380,7 @@ dispatch:
 
     case GOOD_CAPTURE :
         if (Move move = select([&]() {
-                if (pos.see_ge(*cur, -cur->value / 18))
+                if (pos.see_ge(*cur))
                     return true;
                 *endBadMoves++ = *cur;
                 return false;
