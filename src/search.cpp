@@ -1317,8 +1317,8 @@ moves_loop:  // When in check, search starts here
                 // Avoid pruning sacrifices of our last piece for stalemate.
                 int margin = 173 * depth + captHist * 33 / 1024;
                 if ((alpha >= VALUE_DRAW || pos.non_pawn_material(us) != PieceValue[movedPiece])
-                    && !pos.see_ge(move, -margin))
-                    continue;
+                    && !pos.see_ge(move, -margin) && pos.see_ge(bestMove, -100))
+                  continue;
             }
             else if (!ss->followPV || !PvNode)
             {
