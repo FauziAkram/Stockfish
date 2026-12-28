@@ -491,15 +491,14 @@ ExtMove* MovePicker::generate_and_score() {
         ExtMove& m = *it++;
         m          = move;
 
-        const Square    from          = m.from_sq();
-        const Square    to            = m.to_sq();
-        const Piece     pc            = pos.moved_piece(m);
-        const PieceType pt            = type_of(pc);
-        const Piece     capturedPiece = pos.piece_on(to);
+        const Square    from = m.from_sq();
+        const Square    to   = m.to_sq();
+        const Piece     pc   = pos.moved_piece(m);
+        const PieceType pt   = type_of(pc);
 
         if constexpr (Type == CAPTURES)
             m.value = capture_entry(*captureHistory, pos, move, threats)
-                    + ScaledPieceValue<7>[capturedPiece];
+                    + ScaledPieceValue<7>[pos.piece_on(to)];
 
         else if constexpr (Type == QUIETS)
         {
@@ -532,7 +531,7 @@ ExtMove* MovePicker::generate_and_score() {
         else  // Type == EVASIONS
         {
             if (pos.capture_stage(m))
-                m.value = PieceValue[capturedPiece] + (1 << 28);
+                m.value = PieceValue[pos.piece_on(to)] + (1 << 28);
             else
                 m.value = (*mainHist)[m.raw()] + (*ch0)[pc][to];
         }
