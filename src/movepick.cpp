@@ -460,7 +460,7 @@ ExtMove* MovePicker::generate_and_score() {
     const Color us = pos.side_to_move();
 
     [[maybe_unused]] Bitboard threatByLesser[KING + 1];
-    if constexpr (Type == QUIETS)
+    if constexpr (Type != CAPTURES)
     {
         threatByLesser[PAWN]   = 0;
         threatByLesser[KNIGHT] = threatByLesser[BISHOP] = pos.threats_by(PAWN);
@@ -530,7 +530,10 @@ ExtMove* MovePicker::generate_and_score() {
             if (pos.capture_stage(m))
                 m.value = PieceValue[capturedPiece] + (1 << 28);
             else
-                m.value = (*mainHist)[m.raw()] + (*ch0)[pc][to];
+            {
+                const int delta = bool(threatByLesser[pt] & from) - bool(threatByLesser[pt] & to);
+                m.value = (*mainHist)[m.raw()] + (*ch0)[pc][to] + ScaledPieceValue<20>[pt] * delta;
+            }
         }
     }
     return it;
