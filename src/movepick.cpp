@@ -528,8 +528,18 @@ ExtMove* MovePicker::generate_and_score() {
         else  // Type == EVASIONS
         {
             if (pos.capture_stage(m))
-                m.value = PieceValue[capturedPiece] + (1 << 28);
-            else
+            {
+                const int capHist =
+                  capture_entry(*captureHistory, pos, move, pos.threats_by(ALL_PIECES));
+                const PieceType capturedPt =
+                  move.type_of() == EN_PASSANT ? PAWN : type_of(capturedPiece);
+                int gain = ScaledPieceValue<7>[capturedPt];
+                if (move.type_of() == PROMOTION)
+                    gain += ScaledPieceValue<7>[move.promotion_type()] - ScaledPieceValue<7>[PAWN];
+
+                m.value = capHist + gain + (pos.see_ge(move) ? (1 << 28) : -(1 << 28));
+            }
+  else
                 m.value = (*mainHist)[m.raw()] + (*ch0)[pc][to];
         }
     }
