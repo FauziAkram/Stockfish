@@ -472,6 +472,20 @@ ExtMove* MovePicker::generate_and_score() {
 
     const MoveList<Type> ml(pos);  // move generation
 
+    if constexpr (Type == EVASIONS || Type == CAPTURES)
+    {
+        if (ml.size() <= 1 && (Type == EVASIONS || first_stage != GOOD_CAPTURE))
+        {
+            if (ml.size() == 1)
+            {
+                *cur       = *ml.begin();
+                cur->value = 0;
+                return cur + 1;
+            }
+            return cur;
+        }
+    }
+
     [[maybe_unused]] const Bitboard threats =
       Type == CAPTURES && ml.size() ? pos.threats_by(ALL_PIECES) : 0;
 
