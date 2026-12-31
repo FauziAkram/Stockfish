@@ -592,7 +592,7 @@ dispatch:
             cur    = endBadMoves;
             endCur = generate_and_score<QUIETS>();
 
-            partial_insertion_sort(cur, endCur, -3560 * depth);
+            partial_insertion_sort(cur, endCur, std::max(-3560 * depth, goodQuietThreshold));
 
             stage = GOOD_QUIET;
             [[fallthrough]];
