@@ -498,8 +498,14 @@ ExtMove* MovePicker::generate_and_score() {
         const Piece     capturedPiece = pos.piece_on(to);
 
         if constexpr (Type == CAPTURES)
-            m.value = capture_entry(*captureHistory, pos, move, threats)
-                    + ScaledPieceValue<7>[capturedPiece];
+        {
+            const PieceType capturedPt =
+              move.type_of() == EN_PASSANT ? PAWN : type_of(capturedPiece);
+            int gain = ScaledPieceValue<7>[capturedPt];
+            if (move.type_of() == PROMOTION)
+                gain += ScaledPieceValue<7>[move.promotion_type()] - ScaledPieceValue<7>[PAWN];
+            m.value = capture_entry(*captureHistory, pos, move, threats) + gain;
+        }
 
         else if constexpr (Type == QUIETS)
         {
