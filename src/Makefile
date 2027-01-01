@@ -63,6 +63,7 @@ endif
 ifeq ($(target_windows),yes)
 	EXE = stockfish.exe
 else ifneq (,$(findstring wasm,$(ARCH)))
+	TARGET_KERNEL := Emscripten
 	EXE = stockfish.js
 else
 	EXE = stockfish
@@ -85,7 +86,7 @@ SRCS = attacks.cpp benchmark.cpp bitboard.cpp evaluate.cpp main.cpp \
 
 OTHER_SRCS = universal/entry_x86.cpp universal/entry_arm64.cpp universal/entry_riscv64.cpp universal/nnue_embed.cpp
 
-HEADERS = attacks.h benchmark.h bitboard.h evaluate.h misc.h movegen.h movepick.h history.h \
+HEADERS = attacks.h benchmark.h bitboard.h evaluate.h geometry.h history.h misc.h movegen.h movepick.h \
 		nnue/nnue_misc.h nnue/features/k32h3.h nnue/features/full_threats.h \
 		nnue/features/pp_3wide.h nnue/layers/affine_transform.h nnue/layers/affine_transform_sparse_input.h \
 		nnue/layers/clipped_relu.h nnue/layers/sqr_clipped_relu.h nnue/nnue_accumulator.h \
@@ -151,7 +152,7 @@ ifeq ($(ARCH),)
 endif
 
 ifeq ($(ARCH), native)
-   override ARCH := $(shell "$(SHELL)" ../scripts/get_native_properties.sh | cut -d " " -f 1)
+   override ARCH := $(shell CXX='$(CXX)' COMPCXX='$(COMPCXX)' "$(SHELL)" ../scripts/get_native_properties.sh | cut -d " " -f 1)
 endif
 
 # explicitly check for the list of supported architectures (as listed with make help),
@@ -557,7 +558,7 @@ ifeq ($(COMP),clang)
 	CXXFLAGS += -pedantic -Wextra -Wshadow -Wmissing-prototypes \
 	            -Wconditional-uninitialized -flax-vector-conversions=none
 
-	ifeq ($(filter $(TARGET_KERNEL),Darwin OpenBSD FreeBSD),)
+	ifeq ($(filter $(TARGET_KERNEL),Darwin OpenBSD FreeBSD Emscripten),)
 	ifeq ($(target_windows),)
 	ifneq ($(RTLIB),compiler-rt)
 		LDFLAGS += -latomic
@@ -705,7 +706,11 @@ endif
 ### 3.3 Optimization
 ifeq ($(optimize),yes)
 
-	CXXFLAGS += -O3 -funroll-loops -fno-stack-protector
+	CXXFLAGS += -O3 -fno-stack-protector
+	# AVX512ICL already explicitly unrolls the fixed-size NNUE kernels.
+	ifneq ($(comp)-$(avx512icl),gcc-yes)
+		CXXFLAGS += -funroll-loops
+	endif
 
 	ifeq ($(comp),gcc)
 		ifeq ($(OS), Android)
@@ -722,6 +727,16 @@ ifeq ($(optimize),yes)
 			ifneq ($(arch),arm64)
 				CXXFLAGS += -mdynamic-no-pic
 			endif
+		endif
+	endif
+
+	# Most Linux toolchains build position independent executables by default. Without
+	# that, lookup tables are indexed directly, like with -mdynamic-no-pic above.
+	# Android requires PIE.
+	ifeq ($(TARGET_KERNEL)-$(arch),Linux-x86_64)
+		ifeq ($(filter Android,$(OS))$(filter yes,$(target_windows)),)
+			CXXFLAGS += -fno-pie
+			LDFLAGS += -no-pie
 		endif
 	endif
 
@@ -930,6 +945,7 @@ ifeq ($(debug),no)
 # GCC on some systems.
 	else ifeq ($(comp),gcc)
 		ifeq ($(gccisclang),)
+			lto_jobs := jobserver
 			# lto-partition=balanced is much faster on multi-core systems and
 			# has not been observed to reduce performance for gcc > 13.
 			# It is however not compatible with universal builds.
@@ -939,8 +955,12 @@ ifeq ($(debug),no)
 				CXXFLAGS += -flto -flto-partition=one
 			else
 				CXXFLAGS += -flto -flto-partition=balanced
+				# Native GCC may not be able to use the MSYS2 make jobserver.
+				ifneq ($(filter MINGW64_NT-%,$(KERNEL)),)
+					lto_jobs := auto
+				endif
 			endif
-			LDFLAGS += $(CXXFLAGS) -flto=jobserver
+			LDFLAGS += $(CXXFLAGS) -flto=$(lto_jobs)
 		else
 			CXXFLAGS += -flto=full
 			LDFLAGS += $(CXXFLAGS)
@@ -1468,7 +1488,7 @@ UNIVERSAL_FINAL_FLAGS := -fno-exceptions -Os \
 ifeq ($(TARGET_KERNEL),Darwin)
   UNIVERSAL_FINAL_FLAGS += $(mac_target_flags)
 else ifeq ($(TARGET_KERNEL),Linux)
-  UNIVERSAL_FINAL_FLAGS += -static-libstdc++ -static-libgcc
+  UNIVERSAL_FINAL_FLAGS += -static-libstdc++ -static-libgcc $(filter -no-pie,$(LDFLAGS))
   ifeq ($(COMP),ndk)
     UNIVERSAL_FINAL_FLAGS += -static
   else
@@ -1530,7 +1550,7 @@ profile-build: UOBJ_TGT := universal-object-pgo
 profile-build: $(UNIVERSAL_EXE)
 
 # Download nnue files once in src/ (reused by every sub-arch via --embed-dir).
-$(NET_SENTINEL): | $(TEMP_DIR)
+$(NET_SENTINEL): evaluate.h | $(TEMP_DIR)
 	@cd "$(CURDIR)" && "$(SHELL)" ../scripts/net.sh $(EMBED_DIR_SUPPORTED)
 	@touch $@
 
@@ -1545,7 +1565,7 @@ $(UNIVERSAL_ENTRY_OBJ): $(UNIVERSAL_ENTRY_SRC) $$(call check_force,$$(call cmd_r
 # Symlink tracked top-level items from src/ into temp_builds/<arch>/.
 slice_links = $(addprefix $(@D)/,$(TRACKED_TOP))
 missing_slice_links = $(filter-out $(wildcard $(slice_links)),$(slice_links))
-$(TEMP_DIR)/%/.setup: Makefile $$(if $$(missing_slice_links),FORCE) | $(TEMP_DIR)
+$(TEMP_DIR)/%/.setup: Makefile $(SRCS) $(HEADERS) $$(if $$(missing_slice_links),FORCE) | $(TEMP_DIR)
 	@if [ -d "$(@D)" ]; then \
 		find "$(@D)" -type l -exec rmdir {} + 2>/dev/null || true; \
 		rm -rf "$(@D)"; \

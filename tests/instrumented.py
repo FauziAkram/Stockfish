@@ -131,6 +131,13 @@ class TestCLI(metaclass=OrderedClassMembers):
         )
         assert self.stockfish.process.returncode == 0
 
+    def test_export_net_path_with_spaces(self):
+        self.stockfish = Stockfish(["export_net", "my  exported net.nnue"], True)
+        assert self.stockfish.process.returncode == 0
+        assert os.path.isfile("my  exported net.nnue")
+        assert not os.path.exists("my")
+        os.remove("my  exported net.nnue")
+
     # verify the generated net equals the base net
 
     def test_network_equals_base(self):
@@ -250,6 +257,27 @@ class TestInteractive(metaclass=OrderedClassMembers):
         self.stockfish.send_command("go nodes 1000")
         self.stockfish.starts_with("bestmove")
 
+    # A previous search must not delay the first node limit check
+    def test_go_nodes_1_after_search(self):
+        self.stockfish.send_command("setoption name Threads value 1")
+        self.stockfish.send_command("ucinewgame")
+        self.stockfish.send_command("position startpos")
+        self.stockfish.send_command("go depth 12")
+        self.stockfish.starts_with("bestmove")
+        self.stockfish.send_command("position startpos moves e2e4 c7c5 g1f3")
+        self.stockfish.send_command("go nodes 1")
+
+        nodes = []
+
+        def check_nodes(output):
+            if match := re.search(r" nodes (\d+)", output):
+                nodes.append(int(match.group(1)))
+            return output.startswith("bestmove")
+
+        self.stockfish.check_output(check_nodes)
+        assert nodes and max(nodes) < 10, nodes
+        self.stockfish.send_command(f"setoption name Threads value {get_threads()}")
+
     def test_ucinewgame_and_startpos_moves(self):
         self.stockfish.send_command("ucinewgame")
         self.stockfish.send_command("position startpos moves e2e4 e7e6")
@@ -351,6 +379,28 @@ class TestInteractive(metaclass=OrderedClassMembers):
 
         self.stockfish.check_output(callback)
 
+    # With nodestime a movetime of 100 is a budget of 100 nodes, so this does not depend
+    # on machine speed. The first iteration that reaches the limit has to be the last.
+    def test_go_movetime_checked_every_iteration(self):
+        self.stockfish.send_command("setoption name Threads value 1")
+        self.stockfish.send_command("setoption name nodestime value 1")
+        self.stockfish.send_command("ucinewgame")
+        self.stockfish.send_command("position startpos")
+        self.stockfish.send_command("go movetime 100")
+
+        late = set()
+
+        def check_nodes(output):
+            match = re.search(r" nodes (\d+)", output)
+            if match and int(match.group(1)) >= 100:
+                late.add(int(match.group(1)))
+            return output.startswith("bestmove")
+
+        self.stockfish.check_output(check_nodes)
+        assert len(late) == 1, late
+        self.stockfish.send_command("setoption name nodestime value 0")
+        self.stockfish.send_command(f"setoption name Threads value {get_threads()}")
+
     # Regression test for https://github.com/official-stockfish/Stockfish/pull/7398:
     # if `stop` arrives before the first iteration starts, every info line is still
     # required to end with a non-empty pv.
@@ -429,6 +479,27 @@ class TestInteractive(metaclass=OrderedClassMembers):
         self.stockfish.expect("info depth *")
 
         self.stockfish.send_command("stop")
+        self.stockfish.starts_with("bestmove")
+
+    # The engine reads no commands while `ucinewgame` or `go` waits for a search, so a
+    # search that only `stop` can end has to be stopped first or it is never left.
+    def test_ucinewgame_and_go_end_endless_search(self):
+        for go in ("go infinite", "go ponder wtime 1000 btime 1000"):
+            for command in ("ucinewgame", "go depth 1"):
+                self.stockfish.send_command("position startpos")
+                self.stockfish.send_command(go)
+                self.stockfish.expect("info depth *")
+                self.stockfish.send_command(command)
+                self.stockfish.send_command("ucinewgame")
+                self.stockfish.send_command("isready")
+                self.stockfish.equals("readyok")
+
+    # A search with a limit of its own still runs to it.
+    def test_ucinewgame_waits_for_limited_search(self):
+        self.stockfish.send_command("position startpos")
+        self.stockfish.send_command("go depth 12")
+        self.stockfish.send_command("ucinewgame")
+        self.stockfish.expect("info depth 12 *")
         self.stockfish.starts_with("bestmove")
 
     # `stop` is allowed at any time, including when no search is running. It must be a
@@ -1194,28 +1265,48 @@ class TestInvalidOptions(metaclass=OrderedClassMembers):
         self.stockfish.send_command("isready")
         self.stockfish.equals("readyok")
 
-    # Warn on bogus NUMA configs
+    # Bogus NUMA configs are critical errors
+    def _expect_critical_numa(self, value, reported=None):
+        process = Stockfish(
+            [f"setoption name NumaPolicy value {value}"], True, expect_failure=True
+        ).process
+        assert process.returncode == 1
+        assert (
+            f"CRITICAL ERROR: NumaPolicy: invalid value '{reported or value}'"
+            in process.stdout
+        )
+
     def test_numa_garbage(self):
-        self.stockfish.send_command("setoption name NumaPolicy value zzz")
-        self.stockfish.expect("*NumaPolicy: invalid value 'zzz', keeping previous config.*")
+        self._expect_critical_numa("zzz")
+
+    # Consecutive spaces are part of the value, trailing whitespace is not
+    def test_consecutive_spaces_in_value(self):
+        self._expect_critical_numa("a  b \t", "a  b")
 
     def test_numa_malformed_range(self):
-        self.stockfish.send_command("setoption name NumaPolicy value 0-")
-        self.stockfish.expect("*NumaPolicy: invalid value '0-', keeping previous config.*")
+        self._expect_critical_numa("0-")
+
+    # One bad entry makes the whole value invalid, even when other entries are good
+    def test_numa_garbage_after_valid_cpu(self):
+        self._expect_critical_numa("0,zzz")
+
+    def test_numa_garbage_node_after_valid_node(self):
+        self._expect_critical_numa("0:zzz")
+
+    def test_numa_garbage_after_number(self):
+        self._expect_critical_numa("0 zzz")
+
+    def test_numa_reversed_range(self):
+        self._expect_critical_numa("0,3-1")
+
+    def test_numa_range_with_three_parts(self):
+        self._expect_critical_numa("0,1-2-3")
 
     def test_numa_overflow(self):
-        self.stockfish.send_command(
-            "setoption name NumaPolicy value 99999999999999999999999"
-        )
-        self.stockfish.expect("*NumaPolicy: invalid value*keeping previous config.*")
-        self.stockfish.send_command("isready")
-        self.stockfish.equals("readyok")
+        self._expect_critical_numa("99999999999999999999999")
 
     def test_numa_nonexistent_cpu(self):
-        self.stockfish.send_command("setoption name NumaPolicy value 999999")
-        self.stockfish.expect("*NumaPolicy: invalid value '999999', keeping previous config.*")
-        self.stockfish.send_command("isready")
-        self.stockfish.equals("readyok")
+        self._expect_critical_numa("999999")
 
 
 class TestBenchFile(metaclass=OrderedClassMembers):

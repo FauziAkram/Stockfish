@@ -57,11 +57,23 @@ class Network {
 
     static void export_embedded(const std::optional<std::filesystem::path>& filename);
 
+    // Whether the default network is embedded in the executable
+    static constexpr bool has_embedded() noexcept {
+#if defined(UNIVERSAL_BINARY) || (!defined(_MSC_VER) && !defined(NNUE_EMBEDDING_OFF))
+        return true;
+#else
+        return false;
+#endif
+    }
+
     void load(const std::filesystem::path& rootDirectory,
               std::filesystem::path        evalfilePath,
               EvalFile&                    evalFile);
 
     usize get_content_hash() const;
+
+    // Differs between builds that store the same parameters differently
+    static usize get_layout_hash();
 
     Value evaluate(const Position&    pos,
                    AccumulatorStack&  accumulatorStack,
@@ -80,8 +92,6 @@ class Network {
     void load_internal(EvalFile&);
 
    private:
-    void initialize();
-
     bool load(std::istream&);
 
     bool read_header(std::istream&, u32*) const;
